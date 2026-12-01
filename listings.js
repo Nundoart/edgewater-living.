@@ -12,7 +12,7 @@ function qualifiesListing(h){try{const u=new URL(h.sourceUrl);return ['zillow.co
   const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
   function listingMedia(home) {
     const media = el('div', 'listing-media');
-    const fallback = () => media.replaceChildren(el('span', 'listing-photo-note', 'See listing photos on Zillow'));
+    const fallback = () => { media.querySelector('img')?.remove(); media.prepend(el('span', 'listing-photo-note', 'See listing photos on Zillow')); };
     let imageUrl;
     try {
       const url = new URL(home.image);
@@ -68,7 +68,77 @@ function qualifiesListing(h){try{const u=new URL(h.sourceUrl);return ['zillow.co
     if (!Number.isFinite(age) || age > 48 * 60 * 60 * 1000) throw Error('stale');
     const homes = data.listings.filter(qualifiesListing);
     label.textContent = homes.length + ' matching listings · Checked ' + new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/New_York'}).format(new Date(data.checkedAt)) + ' ET';
-    grid.replaceChildren(...homes.map(renderHome));
+    const form = document.getElementById('home-finder');
+    if (!form) {
+      grid.replaceChildren(...homes.map(renderHome));
+    } else {
+      const savedKey = 'edgewater-saved-homes';
+      let favorites = new Set();
+      try {
+        const stored = JSON.parse(localStorage.getItem(savedKey) || '[]');
+        if (Array.isArray(stored)) favorites = new Set(stored.filter(item => typeof item === 'string'));
+      } catch {}
+      const savedButton = document.getElementById('saved-toggle');
+      const refineButton = document.getElementById('refine-toggle');
+      const options = document.getElementById('finder-options');
+      const result = document.getElementById('finder-result');
+      const more = document.getElementById('show-more-homes');
+      let limit = 6;
+      let savedOnly = false;
+      function updateSavedButton() {
+        savedButton.textContent = 'Saved homes (' + homes.filter(home => favorites.has(home.sourceUrl)).length + ')';
+        savedButton.setAttribute('aria-pressed', String(savedOnly));
+      }
+      function cardFor(home) {
+        const card = renderHome(home);
+        const save = el('button', 'home-save');
+        save.type = 'button';
+        function mark() {
+          const saved = favorites.has(home.sourceUrl);
+          save.textContent = saved ? '♥ Saved' : '♡ Save';
+          save.setAttribute('aria-label', (saved ? 'Remove saved home ' : 'Save home ') + home.address);
+          save.setAttribute('aria-pressed', String(saved));
+        }
+        mark();
+        save.addEventListener('click', () => {
+          if (favorites.has(home.sourceUrl)) favorites.delete(home.sourceUrl);
+          else favorites.add(home.sourceUrl);
+          try { localStorage.setItem(savedKey, JSON.stringify([...favorites])); } catch {}
+          if (savedOnly) { draw(); savedButton.focus(); }
+          else { mark(); updateSavedButton(); }
+        });
+        card.querySelector('.listing-media').append(save);
+        return card;
+      }
+      function draw() {
+        const fields = form.elements;
+        const terms = fields.query.value.toLowerCase().trim().split(/\s+/);
+        const matches = homes.filter(home => {
+          const address = [home.address, home.community, home.city, home.zip, home.mls].filter(Boolean).join(' ').toLowerCase();
+          return terms.every(term => address.includes(term)) && (!savedOnly || favorites.has(home.sourceUrl))
+            && (!fields.price.value || home.price <= Number(fields.price.value)) && (!fields.beds.value || home.beds >= Number(fields.beds.value));
+        });
+        if (fields.sort.value === 'low') matches.sort((a,b) => a.price - b.price);
+        if (fields.sort.value === 'high') matches.sort((a,b) => b.price - a.price);
+        if (fields.sort.value === 'size') matches.sort((a,b) => b.sqft - a.sqft);
+        grid.replaceChildren(...matches.slice(0,limit).map(cardFor));
+        result.textContent = matches.length ? 'Showing '+Math.min(limit,matches.length)+' of '+matches.length+' '+(matches.length===1?'home':'homes') :
+          savedOnly ? 'No saved homes match this view. Save a home or clear the filters.' : 'No homes match these filters. Try another street, price or bedroom count.';
+        more.hidden = matches.length <= limit;
+        updateSavedButton();
+      }
+      form.addEventListener('submit', event => event.preventDefault());
+      form.addEventListener('input', () => { limit = 6; draw(); });
+      form.addEventListener('reset', () => { savedOnly = false; limit = 6; queueMicrotask(draw); });
+      savedButton.addEventListener('click', () => { savedOnly = !savedOnly; limit = 6; draw(); });
+      refineButton.addEventListener('click', () => {
+        options.hidden = !options.hidden;
+        refineButton.setAttribute('aria-expanded', String(!options.hidden));
+      });
+      more.addEventListener('click', () => { const previous = grid.children.length; limit += 6; draw(); grid.children[previous]?.querySelector('button')?.focus(); });
+      form.hidden = false;
+      draw();
+    }
     const comparison = document.getElementById('comparison-notes');
     if (comparison && homes.length) {
       const jump = el('a', 'listing-source', 'Compare two available homes');
