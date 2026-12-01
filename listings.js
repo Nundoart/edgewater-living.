@@ -69,6 +69,29 @@ function qualifiesListing(h){try{const u=new URL(h.sourceUrl);return ['zillow.co
     const homes = data.listings.filter(qualifiesListing);
     label.textContent = homes.length + ' matching listings · Checked ' + new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/New_York'}).format(new Date(data.checkedAt)) + ' ET';
     grid.replaceChildren(...homes.map(renderHome));
+    const comparison = document.getElementById('comparison-notes');
+    if (comparison && homes.length) {
+      const jump = el('a', 'listing-source', 'Compare two available homes');
+      jump.href = '#comparison-notes';
+      label.after(jump);
+      for (const group of comparison.querySelectorAll('fieldset')) {
+        const pickerLabel = el('label', '', 'Choose from available homes');
+        const picker = el('select');
+        picker.add(new Option('Enter details manually', ''));
+        homes.forEach((home,index) => picker.add(new Option(home.address, String(index))));
+        picker.addEventListener('change', () => {
+          const fields = group.querySelectorAll('input');
+          const home = picker.value === '' ? null : homes[Number(picker.value)];
+          fields[0].value = home?.address || '';
+          fields[1].value = home ? money.format(home.price) : '';
+          fields[2].value = home ? [home.beds+' beds',home.baths+' baths',home.sqft.toLocaleString()+' sq ft'].join(' · ') : '';
+          fields[3].value = '';
+          fields[4].value = '';
+        });
+        pickerLabel.append(picker);
+        group.querySelector('legend').after(pickerLabel);
+      }
+    }
     if (!homes.length) label.textContent += ' · Contact Blake for current options.';
   } catch {
     label.textContent = 'We’re checking available True Homes in Edgewater against Zillow. Contact Blake for current options.';
